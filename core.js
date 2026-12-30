@@ -1,0 +1,184 @@
+// Pure budget logic: no DOM, no storage. All money is in whole cents.
+export const TYPES = ['set','cat','dep','line','goal','tx','move','gig','debt','open'];
+const pad = n => String(n).padStart(2,'0');
+export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const toD = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d||1,12); };
+export const addDays = (s,n) => { const d = toD(s); d.setDate(d.getDate()+n); return ymd(d); };
+export const lastDay = m => { const [y,mo] = m.split('-').map(Number); return `${m}-${pad(new Date(y,mo,0).getDate())}`; };
+export const addMonth = (m,n) => { const [y,mo] = m.split('-').map(Number); const d = new Date(y,mo-1+n,1,12); return ymd(d).slice(0,7); };
+export const dow = s => toD(s).getDay();
+const monthsBetween = (a,b) => { const [y,m]=a.split('-').map(Number),[Y,M]=b.split('-').map(Number); return (Y-y)*12+M-m; };
+const sum = (a,f) => a.reduce((t,x)=>t+f(x),0);
+
+/* ---------- records and merging ---------- */
+// Every record: {id, t, u: edit time, by: device, del?}. The newest edit of a record wins on every phone.
+export const newer = (a,b) => !b || a.u > b.u || (a.u === b.u && String(a.by) > String(b.by));
+export function clean(r){
+  if (!r || typeof r !== 'object' || typeof r.id !== 'string' || r.id.length > 90 || !TYPES.includes(r.t)) return null;
+  if (!Number.isFinite(r.u) || r.u < 0) return null;
+  const o = {};
+  for (const [k,v] of Object.entries(r)) {
+    if (k.length > 24 || k === '__proto__') continue;
+    if (v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) o[k] = v;
+    else if (typeof v === 'string') o[k] = v.slice(0,400);
+  }
+  for (const k of ['amount','actual','paidAmt','financed','monthly','balance']) if (k in o && o[k] !== null) { if (typeof o[k] !== 'number') return null; o[k] = Math.round(o[k]); }
+  for (const k of ['date','due','paid','got']) if (o[k] && !/^\d{4}-\d\d-\d\d$/.test(o[k])) return null;
+  if (o.month && !/^\d{4}-\d\d$/.test(o.month)) return null;
+  return o;
+}
+export function merge(map, list){
+  const changed = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const r = clean(raw); if (!r) continue;
+    if (newer(r, map.get(r.id))) { map.set(r.id, r); changed.push(r); }
+  }
+  return changed;
+}
+
+/* ---------- reading ---------- */
+export const DEFAULTS = { gas:2000, goal:12000, taxPct:0, low:5000, emTarget:100000, estVisit:4000, estDown:3000, visitDow:2, cherryLimit:null, me:'', partner:'', gigName:'', start:'' };
+export const settings = map => ({ ...DEFAULTS, ...(map.get('set')||{}) });
+export const all = (map,t) => [...map.values()].filter(r => r.t === t && !r.del);
+export const cats = map => all(map,'cat').sort((a,b)=>a.order-b.order);
+export const months = map => [...new Set(all(map,'dep').map(d=>d.month))].sort();
+export const paidOf = l => l.paid ? (l.paidAmt ?? l.amount) : 0;
+
+export function gigSplit(set, g){
+  const gas = Math.min(set.gas * (g.days ?? 1), g.amount), tax = Math.round(g.amount * set.taxPct / 100);
+  return { gas, tax, net: Math.max(0, g.amount - gas - tax) };
+}
+export function perDay(set){ return Math.max(100, set.goal - set.gas - Math.round(set.goal*set.taxPct/100)); }
+
+// Days before the budget's first month count toward that first month.
+export const monthFor = (map,d) => { const m = d.slice(0,7), st = settings(map).start; return st && m < st ? st : m; };
+
+export function goalStatus(map, month){
+  const set = settings(map);
+  let left = sum(all(map,'gig').filter(g=>monthFor(map,g.date)===month), g=>gigSplit(set,g).net);
+  const earned = left;
+  const goals = all(map,'goal').filter(g=>g.month===month).sort((a,b)=>a.order-b.order).map(g=>{ const f = Math.min(left,g.amount); left -= f; return {...g, funded:f}; });
+  const need = sum(goals.filter(g=>g.must), g=>g.amount), got = sum(goals.filter(g=>g.must), g=>g.funded);
+  const toGo = need-got, days = Math.ceil(toGo/perDay(set)), rate = 1 - set.taxPct/100;
+  const daily = days ? Math.round((toGo/days + set.gas)/rate) : 0;
+  return { goals, earned, extra:left, need, toGo, days, daily };
+}
+
+// Balance of every envelope. '_free' is money that has arrived but has no job yet.
+export function balances(map){
+  const set = settings(map), b = { _free:0 };
+  for (const c of cats(map)) b[c.id] = 0;
+  const add = (c,n) => { b[c in b ? c : '_free'] += n; };
+  const live = m => !set.start || m >= set.start;
+  add('_free', map.get('open')?.amount || 0);
+  const lines = all(map,'line').filter(l=>live(l.month));
+  for (const d of all(map,'dep')) if (live(d.month) && d.got) {
+    add('_free', d.actual ?? d.amount);
+    for (const l of lines) if (l.month===d.month && l.dep===d.k) { add('_free', -l.amount); add(l.cat, l.amount); }
+  }
+  for (const l of lines) if (l.paid) add(l.cat, -paidOf(l));
+  for (const t of all(map,'tx')) add(t.cat, -t.amount);
+  for (const m of all(map,'move')) { add(m.from, -m.amount); add(m.to, m.amount); }
+  let extra = 0;
+  const gm = new Set();
+  for (const g of all(map,'gig')) { const s = gigSplit(set,g); add('gas', s.gas); add('taxes', s.tax); gm.add(monthFor(map,g.date)); }
+  for (const m of gm) { const s = goalStatus(map,m); for (const g of s.goals) add(g.cat, g.funded); extra += s.extra; }
+  const em = Math.min(extra, set.emTarget); add('emergency', em); add('payoff', extra-em);
+  return b;
+}
+export const total = b => sum(Object.values(b), x=>x);
+
+// Money in an envelope that is already promised to an unpaid bill.
+export function reserved(map){
+  const set = settings(map), r = {}, got = new Set(all(map,'dep').filter(d=>d.got).map(d=>d.month+d.k));
+  for (const l of all(map,'line')) if (l.due && !l.paid && (!set.start || l.month>=set.start) && got.has(l.month+l.dep)) r[l.cat] = (r[l.cat]||0)+l.amount;
+  return r;
+}
+export function planned(map, month){ // put into each envelope this month so far / in total
+  const p = {}, got = new Set(all(map,'dep').filter(d=>d.month===month&&d.got).map(d=>d.k));
+  for (const l of all(map,'line')) if (l.month===month && !l.due) { const x = p[l.cat] ||= {full:0,now:0}; x.full += l.amount; if (got.has(l.dep)) x.now += l.amount; }
+  return p;
+}
+export function debts(map){
+  const pays = all(map,'tx').filter(t=>t.debt);
+  return all(map,'debt').sort((a,b)=>a.order-b.order).map(d=>{ const paid = sum(pays.filter(t=>t.debt===d.id && (t.c||0)>(d.balC||0)), t=>t.amount); return {...d, paid, left:Math.max(0,d.balance-paid)}; });
+}
+
+/* ---------- chemo financing ---------- */
+export const visits = map => all(map,'line').filter(l=>l.visit).sort((a,b)=>a.due<b.due?-1:1);
+export function financing(map, month){
+  const set = settings(map); let amount = 0, count = 0, guessed = 0;
+  for (const v of visits(map)) {
+    const n = monthsBetween(v.due.slice(0,7), month);
+    if (n >= 1 && (v.payments == null || n <= v.payments)) { count++; if (v.monthly == null) guessed++; amount += v.monthly ?? set.estVisit; }
+  }
+  return { month, amount, count, guessed };
+}
+
+/* ---------- plan ---------- */
+export function planStatus(map, month){
+  const lines = all(map,'line').filter(l=>l.month===month);
+  const deps = all(map,'dep').filter(d=>d.month===month).sort((a,b)=>a.date<b.date?-1:1).map(d=>{ const used = sum(lines.filter(l=>l.dep===d.k), l=>l.amount), have = d.actual ?? d.amount; return {...d, used, have, left:have-used}; });
+  return { deps, lines, income:sum(deps,d=>d.have), out:sum(lines,l=>l.amount), left:sum(deps,d=>d.left) };
+}
+// Anything the paychecks can't cover moves out of flexible spending and onto the gig-work list.
+export function coverGap(map, month){
+  const set = settings(map), st = planStatus(map,month), flex = new Set(cats(map).filter(c=>c.flex).map(c=>c.id)), out = [];
+  let need = -st.left; if (need <= 0) return out;
+  const moved = {};
+  for (const d of [...st.deps].sort((a,b)=>a.left-b.left)) {
+    let g = Math.min(need, -d.left); if (g <= 0) continue;
+    const opts = st.lines.filter(l=>l.dep===d.k && !l.due && flex.has(l.cat)).sort((a,b)=>(b.cat==='restaurants')-(a.cat==='restaurants') || b.amount-a.amount);
+    for (const l of opts) { if (g <= 0) break; const x = Math.min(g,l.amount); out.push({...l, amount:l.amount-x}); moved[l.cat]=(moved[l.cat]||0)+x; g-=x; need-=x; }
+  }
+  const goals = all(map,'goal').filter(g=>g.month===month), names = Object.fromEntries(cats(map).map(c=>[c.id,c.name]));
+  for (const [c,x] of Object.entries(moved)) {
+    const g = goals.find(g=>g.cat===c && g.must && g.k!=='cushion');
+    if (g) g.amount += x, out.push({...g}); else { const n = {id:`${month}:goal-${c}`,t:'goal',month,k:`goal-${c}`,label:`${names[c]}, late in the month`,cat:c,amount:x,order:0,must:true}; goals.push(n); out.push(n); }
+  }
+  const cu = goals.find(g=>g.k==='cushion');
+  if (cu) { const base = sum(goals.filter(g=>g.must&&g.k!=='cushion'), g=>g.amount), p = perDay(set); out.push({...cu, amount:(p - base%p)%p}); }
+  return out;
+}
+
+function firstBiz(m){ // benefit paid on the 1st, or the last business day before it
+  let d = `${m}-01`; const bad = s => { const w = dow(s); return w===0||w===6||s.endsWith('-01-01')||(s.endsWith('-09-01')&&w===1); };
+  while (bad(d)) d = addDays(d,-1); return d;
+}
+const shift = (s,m) => { const e = lastDay(m), d = `${m}-${s.slice(8)}`; return d > e ? e : d; };
+// Deterministic ids and an edit time of 1 mean two phones can both start a month without duplicates or lost edits.
+export function startMonth(map, from){
+  const set = settings(map), m = addMonth(from,1), out = [], mk = r => { const o = {...r, id:`${m}:${r.k}`, month:m, u:1, by:'plan'}; delete o.del; out.push(o); return o; };
+  const deps = all(map,'dep').filter(d=>d.month===from).map(d=>mk({...d, date:d.rule==='biz1'?firstBiz(m):shift(d.date.slice(0,7)===from?d.date:`${from}-01`,m), got:null, actual:null}));
+  const fin = financing(map,m);
+  for (const l of all(map,'line').filter(l=>l.month===from && !l.visit)) mk({...l, due:l.due?shift(l.due,m):null, paid:null, paidAmt:null, ...(l.cherry?{amount:fin.amount}:{})});
+  if (visits(map).some(v=>v.month===from)) {
+    let i = 1; for (let d = `${m}-01`; d <= lastDay(m); d = addDays(d,1)) if (dow(d)===set.visitDow) {
+      const dep = [...deps].sort((a,b)=>a.date<b.date?1:-1).find(x=>x.date<=d) || deps[0];
+      mk({t:'line',k:`visit-${i}`,label:'Chemo visit',cat:'vet',amount:set.estDown,due:d,dep:dep.k,paid:null,paidAmt:null,visit:true,financed:null,monthly:null,payments:null}); i++;
+    }
+  }
+  for (const g of all(map,'goal').filter(g=>g.month===from)) mk({...g});
+  return out;
+}
+
+/* ---------- low balance forecast ---------- */
+export function forecast(map, month, today){
+  const end = lastDay(month), bal = balances(map), res = reserved(map), ev = {}, on = (d,e)=>(ev[d]||=[]).push(e);
+  const from = today > end ? end : today, flex = cats(map).filter(c=>c.flex).map(c=>c.id), set = settings(map);
+  const lines = all(map,'line').filter(l=>l.month<=month && (!set.start||l.month>=set.start)), deps = all(map,'dep').filter(d=>d.month<=month && !d.got && (!set.start||d.month>=set.start)).sort((a,b)=>a.date<b.date?-1:1);
+  const at = d => d.date < from ? from : d.date, drip = {};
+  const next = (c,after) => { const d = deps.find(d=>at(d)>after && lines.some(l=>l.month===d.month&&l.dep===d.k&&!l.due&&l.cat===c)); return d ? addDays(at(d),-1) : end; };
+  const spread = (c,n,s) => { const e = next(c,s) < s ? s : next(c,s); let k = 1; for (let d=s; d<e; d=addDays(d,1)) k++; let done = 0, i = 0; for (let d=s; d<=e; d=addDays(d,1)) { i++; const x = Math.round(n*i/k)-done; done += x; drip[d]=(drip[d]||0)+x; } };
+  const first = from < `${month}-01` && !months(map).includes(from.slice(0,7)) ? `${month}-01` : from;
+  for (const c of flex) { const a = (bal[c]||0)-(res[c]||0); if (a>0) spread(c,a,first); }
+  for (const d of deps) { on(at(d),{kind:'dep',label:d.label,amount:d.amount,rec:d}); const s = at(d)<first?first:at(d); for (const c of flex) { const n = sum(lines.filter(l=>l.month===d.month&&l.dep===d.k&&!l.due&&l.cat===c), l=>l.amount); if (n) spread(c,n,s); } }
+  for (const l of lines) if (l.due && !l.paid) on(l.due<from?from:l.due, {kind:'bill',label:l.label,amount:l.amount,rec:l,late:l.due<today});
+  let run = total(bal), low = null; const days = [];
+  for (let d = from; d <= end; d = addDays(d,1)) {
+    for (const e of ev[d]||[]) run += e.kind==='dep' ? e.amount : -e.amount;
+    run -= drip[d]||0; const x = {d, bal:run, items:ev[d]||[]}; days.push(x);
+    if (d >= first && (!low || run < low.bal)) low = x;
+  }
+  return { days, low, now:total(bal) };
+}
