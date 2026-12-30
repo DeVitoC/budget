@@ -19,7 +19,7 @@ export async function seal(k, obj){ const iv = crypto.getRandomValues(new Uint8A
 export async function unseal(k, s){ const u = unb64(s); return JSON.parse(td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.subarray(0,12)},k.aes,u.subarray(12)))); }
 
 export function createSync({ device, name, getAll, apply, onStatus }){
-  let k=null, room=null, act=null, box=null, timer=null, poll=null, gen=0, seen={};
+  let k=null, room=null, act=null, leaving=null, box=null, timer=null, poll=null, gen=0, seen={};
   const peers = new Map(); let st = { on:false, p2p:'off', peers:[], last:null, mailbox:'off', mailErr:'' };
   const set = p => { st = {...st, ...p}; onStatus(st); };
   const list = () => [...peers.values()].map(p=>p.name).filter(Boolean);
@@ -39,13 +39,14 @@ export function createSync({ device, name, getAll, apply, onStatus }){
   async function joinP2P(){
     const g = ++gen; leaveP2P(); set({p2p:'looking', peers:[]});
     let mod; try { mod = await import(P2P_URL); } catch(e) { if (g===gen) set({p2p:'unavailable'}); return; }
-    if (g!==gen || !k) return;
+    await leaving; if (g!==gen || !k) return;
     room = mod.joinRoom({appId:'household-budget-pwa', password:k.pass}, k.room.slice(0,40), {onJoinError:()=>set({p2p: peers.size?'connected':'blocked'})});
     act = room.makeAction('sync'); act.onMessage = (d,{peerId}) => onMsg(d,peerId);
     room.onPeerJoin = id => { peers.set(id,{name:''}); set({p2p:'connected'}); full(id); };
     room.onPeerLeave = id => { peers.delete(id); set({p2p:peers.size?'connected':'looking', peers:list()}); };
   }
-  function leaveP2P(){ try { room?.leave(); } catch {} room=act=null; peers.clear(); }
+  // Leaving takes a moment. Joining before it finishes returns the old room, which then shuts down and looks connected while nothing syncs.
+  function leaveP2P(){ const r=room; room=act=null; peers.clear(); if (r) { r.onPeerJoin=r.onPeerLeave=null; leaving=Promise.all([leaving,r.leave()]).catch(()=>{}); } }
 
   async function rpc(fn, body){
     const r = await fetch(`${box.url}/rest/v1/rpc/${fn}`, {method:'POST', headers:{'Content-Type':'application/json', apikey:box.key, ...(box.key.startsWith('eyJ')?{Authorization:`Bearer ${box.key}`}:{})}, body:JSON.stringify(body)});
