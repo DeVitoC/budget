@@ -209,7 +209,7 @@ function debtSheet(id){ const d=C.debts(map).find(x=>x.id===id), r=map.get(id), 
 
 /* ---------- actions ---------- */
 function download(name,text,type){ const f=new File([text],name,{type}); if (navigator.canShare?.({files:[f]}) && /iPhone|iPad|Android/.test(navigator.userAgent)) return navigator.share({files:[f]}).catch(()=>{}); const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
-async function readFile(){ const i=document.createElement('input'); i.type='file'; i.accept='.json,application/json'; i.onchange=async()=>{ const f=i.files[0]; if (!f) return; let j; try { j=JSON.parse(await f.text()); if (j.app!=='household-budget'||!Array.isArray(j.recs)) throw 0; } catch { toast('That isn’t a budget file.'); return; } const ch=C.merge(map,j.recs); lastU=Math.max(lastU,...map.size?[...map.values()].map(r=>r.u):[0]); await DB.saveRecs(ch); navigator.storage?.persist?.(); pickMonth(); tab='home'; render(); sync.changed(ch); toast(ch.length?'Budget opened':'Already up to date'); }; i.click(); }
+async function readFile(){ $('#picker')?.remove(); const i=document.createElement('input'); i.id='picker'; i.hidden=true; document.body.append(i); /* In the page, or iOS can discard it while you browse and lose the pick. */ i.type='file'; i.accept='.json,application/json'; i.onchange=async()=>{ const f=i.files[0]; if (!f) return; let j; try { j=JSON.parse(await f.text()); if (j.app!=='household-budget'||!Array.isArray(j.recs)) throw 0; } catch { toast('That isn’t a budget file.'); return; } const ch=C.merge(map,j.recs); lastU=Math.max(lastU,...map.size?[...map.values()].map(r=>r.u):[0]); await DB.saveRecs(ch); navigator.storage?.persist?.(); pickMonth(); tab='home'; render(); sync.changed(ch); toast(ch.length?'Budget opened':'Already up to date'); }; i.click(); }
 async function saveName(n){ if (n!=null && n.trim()) { me=n.trim().slice(0,40); await DB.setLocal('me',me); } }
 async function useCode(c){ code=c; await DB.setLocal('code',c); await sync.start(c); const s=set(); if (s.sbUrl) sync.mailbox({url:s.sbUrl,key:s.sbKey}); navigator.storage?.persist?.(); render(); }
 const A = {
@@ -246,7 +246,7 @@ sheet.addEventListener('keydown', e => { if (e.key==='Enter' && e.target.matches
   me = await DB.getLocal('me')||''; code = await DB.getLocal('code')||null; const sent = await DB.getLocal('sent')||0;
   for (const r of await DB.loadRecs()) map.set(r.id,r);
   lastU = [...map.values()].reduce((a,r)=>Math.max(a,r.u),0); status = {sent};
-  sync = createSync({ device, name:()=>me, getAll:()=>[...map.values()], apply, onStatus:s=>{ const p=status.sent; status={...s,sent:Math.max(s.sent||0,p||0)}; if (status.sent!==p) DB.setLocal('sent',status.sent); if (map.size) { head(); if (tab==='sync' && !sheet.open && !main.contains(document.activeElement)) render(); } } });
+  sync = createSync({ device, name:()=>me, getAll:()=>[...map.values()], apply, onStatus:s=>{ const p=status.sent; status={...s,sent:Math.max(s.sent||0,p||0)}; if (status.sent!==p) DB.setLocal('sent',status.sent); if (map.size) { head(); if (tab==='sync' && !sheet.open && !document.activeElement?.matches('#main :is(input,select,textarea)')) render(); } } });
   pickMonth(); render();
   if (code && !PREVIEW) useCode(code);
   // Previews only: if a private data file was published beside the app, open it. The real site never looks for one.
