@@ -40,9 +40,18 @@ If you lose both phones, the code can bring back only what the mailbox last rece
 
 If a purchase matches one already there (same amount and envelope, within a day), the app asks before saving it. If both of you enter it while apart, Envelopes shows a note after the phones sync, and you choose whether to delete one or keep both.
 
-## Pay cards
+## Gig work
 
-A second person can have their own gig tab: add their name in **More > Settings and backup > Gig work**. Gas can be a set amount per day or a percent of what they earn. Both people’s pay goes toward the same list.
+The **Gig** tab has a button at the top for each person. Tap **+ Add** to add someone.
+
+Each person has their own:
+
+- **Gas:** a set amount per day, a percent of what they earn, or none. Changing it leaves days already logged alone.
+- **Goal per day:** optional.
+- **List of what their pay covers.** Add items on their page. To pay a bill from someone's gig pay, open the bill and change **Paid from**.
+- **Place for anything extra:** the emergency fund and then debts, or any envelope, including a new one of their own.
+
+## Pay cards
 
 Gig jobs that pay to their own card can each have one. On the gig page tap **Set up pay cards**, then split each day between them when you log it. Any job can be marked as cashed out to the bank, with its fee.
 
