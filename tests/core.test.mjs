@@ -14,4 +14,16 @@ assert.equal(C.merge(a,[null,{id:'q',t:'evil',u:1},{id:'q',t:'tx',u:NaN},{id:'q'
   C.merge(d,[T('t2')]); assert.deepEqual(ids(),[],'one phone: already asked when saving'); C.merge(d,[T('t3',{by:'b',dev:'b'})]); assert.deepEqual(ids(),['t1,t3']);
   C.merge(d,[{...d.get('t3'),by:'a',u:++u}]); assert.deepEqual(ids(),['t1,t3'],'an edit on the other phone does not hide it');
   C.merge(d,[{...d.get('t3'),ok:true,u:++u}]); assert.deepEqual(ids(),[]); C.merge(d,[{...d.get('t3'),ok:null,u:++u}]); assert.equal(ids().length,1); C.merge(d,[{...d.get('t3'),del:true,u:++u}]); assert.deepEqual(ids(),[]); }
+{ // Pay cards: envelopes don't care where the money sits, and checking is whatever isn't on a card.
+  const d=load(), bal=()=>C.balances(d), ac=()=>{ const a=C.accounts(d); assert.equal(a.checking+a.on,C.total(bal())); return [a.checking,...a.cards.map(c=>c.bal)]; }, t0=C.total(bal()), f0=C.forecast(d,M,today);
+  put(d,{id:'cd-a',t:'acct',name:'A',order:0}); put(d,{id:'cd-b',t:'acct',name:'B',order:1}); assert.deepEqual(C.forecast(d,M,today).days,f0.days,'empty cards change nothing');
+  const day={id:'g1',t:'gig',date:'2027-01-05',amount:12000,days:1,'p_cd-a':8000,'p_cd-b':3000,'b_cd-b':true,'f_cd-b':199}; put(d,day); assert.deepEqual(ac(),[t0+1000+3000-199,8000,0]); assert.deepEqual(C.gigSplit(C.settings(d),day),{gas:2000,tax:0,fee:199,net:9801});
+  put(d,{id:'x1',t:'tx',date:today,cat:'groceries',amount:2500,acct:'cd-a'}); assert.deepEqual(ac(),[t0+3801,5500,0]);
+  put(d,{id:'m1',t:'xfer',date:today,from:'cd-a',to:null,amount:3000,fee:50,cat:'misc'}); const mi=bal().misc; assert.deepEqual(ac(),[t0+6751,2500,0]); put(d,{...d.get('m1'),fee:0}); assert.equal(bal().misc,mi+50); put(d,{...d.get('m1'),fee:50});
+  put(d,{id:'m2',t:'xfer',date:today,from:'cd-a',to:'cd-b',amount:1000,fee:0,cat:'misc'}); assert.deepEqual(ac(),[t0+6751,1500,1000]);
+  put(d,{...d.get(`${M}:power`),paid:today,paidAmt:1200,acct:'cd-a'}); assert.deepEqual(ac().slice(1),[300,1000]); assert.equal(C.startMonth(d,M).find(r=>r.k==='power').acct,null);
+  const f=C.forecast(d,M,today); assert.equal(f.now,C.accounts(d).checking); assert(f.days.at(-1).bal<=C.total(bal())+500000);
+  put(d,{...d.get('cd-b'),del:true}); assert.equal(ac().length,2,'money on a removed card falls back to checking');
+  assert.equal(C.clean({...day,u:1,'p_cd-a':'8000'}),null); assert.equal(C.clean({...day,u:1,'p_cd-a':80.4})['p_cd-a'],80);
+  assert.deepEqual(C.gigSplit({gas:2000,taxPct:10},{amount:2100,days:1}),{gas:2000,tax:100,fee:0,net:0}); }
 console.log('core tests pass');

@@ -39,6 +39,12 @@ If you lose both phones, the code can bring back only what the mailbox last rece
 
 If a purchase matches one already there (same amount and envelope, within a day), the app asks before saving it. If both of you enter it while apart, Envelopes shows a note after the phones sync, and you choose whether to delete one or keep both.
 
+## Pay cards
+
+Gig jobs that pay to their own card can each have one. On the gig page tap **Set up pay cards**, then split each day between them when you log it. Any job can be marked as cashed out to the bank, with its fee.
+
+**In checking** leaves out money on the cards. Pick the card under **Paid with** when you spend from it. To move money later, tap the card and choose **Cash out or move money**.
+
 ## Updating
 
 Upload the changed files and raise `VERSION` in `sw.js` (`budget-1` to `budget-2`). Close and reopen the app twice to get the new version.

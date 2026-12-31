@@ -1,5 +1,5 @@
 // Pure budget logic: no DOM, no storage. All money is in whole cents.
-export const TYPES = ['set','cat','dep','line','goal','tx','move','gig','debt','open'];
+export const TYPES = ['set','cat','dep','line','goal','tx','move','gig','debt','open','acct','xfer'];
 const pad = n => String(n).padStart(2,'0');
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const toD = s => { const [y,m,d] = s.split('-').map(Number); return new Date(y,m-1,d||1,12); };
@@ -22,7 +22,7 @@ export function clean(r){
     if (v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) o[k] = v;
     else if (typeof v === 'string') o[k] = v.slice(0,400);
   }
-  for (const k of ['amount','actual','paidAmt','financed','monthly','balance']) if (k in o && o[k] !== null) { if (typeof o[k] !== 'number') return null; o[k] = Math.round(o[k]); }
+  for (const k of ['amount','actual','paidAmt','financed','monthly','balance','fee',...Object.keys(o).filter(k=>/^[pf]_/.test(k))]) if (k in o && o[k] !== null) { if (typeof o[k] !== 'number') return null; o[k] = Math.round(o[k]); }
   for (const k of ['date','due','paid','got']) if (o[k] && !/^\d{4}-\d\d-\d\d$/.test(o[k])) return null;
   if (o.month && !/^\d{4}-\d\d$/.test(o.month)) return null;
   return o;
@@ -45,9 +45,12 @@ export const months = map => [...new Set(all(map,'dep').map(d=>d.month))].sort()
 export const paidOf = l => l.paid ? (l.paidAmt ?? l.amount) : 0;
 
 export function gigSplit(set, g){
-  const gas = Math.min(set.gas * (g.days ?? 1), g.amount), tax = Math.round(g.amount * set.taxPct / 100);
-  return { gas, tax, net: Math.max(0, g.amount - gas - tax) };
+  const fee = Math.min(gigFees(g), g.amount), gas = Math.min(set.gas * (g.days ?? 1), g.amount - fee), tax = Math.min(Math.round(g.amount * set.taxPct / 100), g.amount - fee - gas);
+  return { gas, tax, fee, net: g.amount - fee - gas - tax };
 }
+// A day's pay can go to several cards: p_<card> is what that job paid, b_<card> means it went straight to the bank, f_<card> is the fee for that.
+export const gigCards = g => Object.keys(g).filter(k=>k.startsWith('p_') && g[k]).map(k=>k.slice(2));
+const gigFees = g => sum(gigCards(g).filter(c=>g['b_'+c]), c=>g['f_'+c]||0);
 export function perDay(set){ return Math.max(100, set.goal - set.gas - Math.round(set.goal*set.taxPct/100)); }
 
 // Days before the budget's first month count toward that first month.
@@ -79,6 +82,7 @@ export function balances(map){
   for (const l of lines) if (l.paid) add(l.cat, -paidOf(l));
   for (const t of all(map,'tx')) add(t.cat, -t.amount);
   for (const m of all(map,'move')) { add(m.from, -m.amount); add(m.to, m.amount); }
+  for (const x of all(map,'xfer')) add(x.cat, -(x.fee||0));
   let extra = 0;
   const gm = new Set();
   for (const g of all(map,'gig')) { const s = gigSplit(set,g); add('gas', s.gas); add('taxes', s.tax); gm.add(monthFor(map,g.date)); }
@@ -87,6 +91,17 @@ export function balances(map){
   return b;
 }
 export const total = b => sum(Object.values(b), x=>x);
+
+// Envelopes say what money is for; this says where it sits. Whatever isn't on a card is in checking.
+export function accounts(map){
+  const set = settings(map), n = new Map(), add = (c,x) => { if (c) n.set(c,(n.get(c)||0)+x); };
+  for (const g of all(map,'gig')) for (const c of gigCards(g)) if (!g['b_'+c]) add(c, g['p_'+c]);
+  for (const t of all(map,'tx')) add(t.acct, -t.amount);
+  for (const l of all(map,'line')) if (l.paid && (!set.start || l.month>=set.start)) add(l.acct, -paidOf(l));
+  for (const x of all(map,'xfer')) { add(x.from, -x.amount); add(x.to, x.amount-(x.fee||0)); }
+  const cards = all(map,'acct').sort((a,b)=>a.order-b.order||(a.id<b.id?-1:1)).map(a=>({...a, bal:n.get(a.id)||0})), on = sum(cards,a=>a.bal);
+  return { cards, on, checking:total(balances(map))-on };
+}
 
 // Money in an envelope that is already promised to an unpaid bill.
 export function reserved(map){
@@ -151,7 +166,7 @@ export function startMonth(map, from){
   const set = settings(map), m = addMonth(from,1), out = [], mk = r => { const o = {...r, id:`${m}:${r.k}`, month:m, u:1, by:'plan'}; delete o.del; out.push(o); return o; };
   const deps = all(map,'dep').filter(d=>d.month===from).map(d=>mk({...d, date:d.rule==='biz1'?firstBiz(m):shift(d.date.slice(0,7)===from?d.date:`${from}-01`,m), got:null, actual:null}));
   const fin = financing(map,m);
-  for (const l of all(map,'line').filter(l=>l.month===from && !l.visit)) mk({...l, due:l.due?shift(l.due,m):null, paid:null, paidAmt:null, ...(l.cherry?{amount:fin.amount}:{})});
+  for (const l of all(map,'line').filter(l=>l.month===from && !l.visit)) mk({...l, due:l.due?shift(l.due,m):null, paid:null, paidAmt:null, acct:null, ...(l.cherry?{amount:fin.amount}:{})});
   if (visits(map).some(v=>v.month===from)) {
     let i = 1; for (let d = `${m}-01`; d <= lastDay(m); d = addDays(d,1)) if (dow(d)===set.visitDow) {
       const dep = [...deps].sort((a,b)=>a.date<b.date?1:-1).find(x=>x.date<=d) || deps[0];
@@ -174,13 +189,14 @@ export function forecast(map, month, today){
   for (const c of flex) { const a = (bal[c]||0)-(res[c]||0); if (a>0) spread(c,a,first); }
   for (const d of deps) { on(at(d),{kind:'dep',label:d.label,amount:d.amount,rec:d}); const s = at(d)<first?first:at(d); for (const c of flex) { const n = sum(lines.filter(l=>l.month===d.month&&l.dep===d.k&&!l.due&&l.cat===c), l=>l.amount); if (n) spread(c,n,s); } }
   for (const l of lines) if (l.due && !l.paid) on(l.due<from?from:l.due, {kind:'bill',label:l.label,amount:l.amount,rec:l,late:l.due<today});
-  let run = total(bal), low = null; const days = [];
+  // Bills come out of checking. Everyday spending is taken from the cards first, then checking.
+  const ac = accounts(map); let run = ac.checking, cards = Math.max(0,ac.on), low = null; const days = [];
   for (let d = from; d <= end; d = addDays(d,1)) {
     for (const e of ev[d]||[]) run += e.kind==='dep' ? e.amount : -e.amount;
-    run -= drip[d]||0; const x = {d, bal:run, items:ev[d]||[]}; days.push(x);
+    const c = Math.min(cards, drip[d]||0); cards -= c; run -= (drip[d]||0)-c; const x = {d, bal:run, items:ev[d]||[]}; days.push(x);
     if (d >= first && (!low || run < low.bal)) low = x;
   }
-  return { days, low, now:total(bal) };
+  return { days, low, now:ac.checking };
 }
 
 /* ---------- the same purchase entered twice ---------- */
