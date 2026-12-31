@@ -1,7 +1,7 @@
 // Two ways to sync, sharing one encrypted format:
 //  1. peer to peer (Trystero): direct between phones while both apps are open
 //  2. optional mailbox (Supabase): holds encrypted changes until the other phone opens the app
-const P2P_URL = globalThis.__P2P_URL__ || 'https://cdn.jsdelivr.net/npm/trystero@0.25.2/+esm';
+const P2P_URL = globalThis.__P2P_URL__ || 'https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm';
 const te = new TextEncoder(), td = new TextDecoder();
 const AB = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(28))].map(b=>AB[b%32]).join('').replace(/(.{4})(?=.)/g,'$1-');

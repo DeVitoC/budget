@@ -43,7 +43,7 @@ function chip(){
   if (PREVIEW) return '<button class="chip" data-a="tab" data-v="sync">Preview</button>';
   if (!code) return '<button class="chip" data-a="tab" data-v="sync">Not shared yet</button>';
   const behind = lastU > 1 && lastU > (status.sent||0), box = status.mailbox==='ok';
-  const t = status.p2p==='connected' ? `With ${status.peers?.[0]||'the other phone'} now` : box ? (behind?'Sending…':'Synced') : behind ? 'Waiting to send' : 'Up to date here';
+  const t = status.p2p==='connected' ? status.peers?.[0] ? `With ${status.peers[0]} now` : 'Connected now' : box ? (behind?'Sending…':'Synced') : behind ? 'Waiting to send' : 'Up to date here';
   return `<button class="chip ${status.p2p==='connected'||(box&&!behind)?'ok':''}" data-a="tab" data-v="sync">${esc(t)}</button>`;
 }
 function head(){
@@ -52,12 +52,13 @@ function head(){
 }
 function render(){
   dirty = false; head(); nav();
-  if (!map.size) { main.innerHTML = welcome(); return; }
+  if (!map.size) { main.innerHTML = code ? waiting() : welcome(); return; }
   const y = main.dataset.tab===tab ? scrollY : 0; main.dataset.tab = tab;
   main.innerHTML = ({home,bills,gig,more,plan,chemo,debt,activity,sync:syncView,settings:settingsView}[tab]||home)(); scrollTo(0,y);
 }
 const back = t => `<button class="back" data-a="tab" data-v="more">‹ More</button><h1>${t}</h1>`;
 
+const waiting = () => '<section class="welcome"><h1>Waiting for the other phone</h1><p>Open the app on both phones. Your budget appears here as soon as they connect.</p><button class="big alt" data-a="nudge">Try again</button><button class="link" data-a="unjoin">Use a different code</button></section>';
 function welcome(){ return `<section class="welcome"><h1>Set up this phone</h1>
   <label>Your first name<input id="wname" autocomplete="given-name" value="${esc(me)}"></label>
   <button class="big" data-a="import">Open a budget file</button><p>Pick a budget data file or a backup from another phone.</p>
@@ -221,7 +222,7 @@ const A = {
   del:()=>{ const f=onDel; close(); f?.(); }, undo:()=>{ const u=undo; undo=null; $('#toast').innerHTML=''; if (u) put(u); },
   start:()=>{ const r=C.startMonth(map,month); month=C.addMonth(month,1); tab='plan'; put(r,'',true).then(()=>toast(`${mname(month)} is ready to adjust`)); }, cover:()=>put(C.coverGap(map,month),`Moved to ${owner()} list`),
   makecode:()=>useCode(newCode()), nudge:()=>{ sync.nudge(); toast('Looking for the other phone'); },
-  join:async()=>{ const c=normCode($('#wcode').value); if (!c) return toast('That code doesn’t look right. It has 28 letters and numbers.'); await saveName($('#wname')?.value); if (map.size && !await ask('Combine budgets?','This phone’s budget will be combined with theirs. The newest change to each item is kept.','Combine')) return; await useCode(c); toast('Joined. Keep both apps open for a moment.'); if (!map.size) main.innerHTML='<section class="welcome"><h1>Waiting for the other phone</h1><p>Open the app on both phones. Your budget appears here as soon as they connect.</p><button class="big alt" data-a="nudge">Try again</button><button class="link" data-a="unjoin">Use a different code</button></section>'; },
+  join:async()=>{ const c=normCode($('#wcode').value); if (!c) return toast('That code doesn’t look right. It has 28 letters and numbers.'); await saveName($('#wname')?.value); if (map.size && !await ask('Combine budgets?','This phone’s budget will be combined with theirs. The newest change to each item is kept.','Combine')) return; await useCode(c); toast('Joined. Keep both apps open for a moment.'); if (!map.size) render(); },
   unjoin:async()=>{ sync.stop(); code=null; await DB.setLocal('code',null); render(); },
   copycode:async()=>{ try { await navigator.clipboard.writeText(code); toast('Code copied'); } catch { toast('Press and hold the code to copy it.'); } }, sharecode:()=>navigator.share({text:code}).catch(()=>{}),
   leave:async()=>{ if (!await ask('Stop sharing?','This phone keeps its copy but won’t get new changes.','Stop sharing')) return; A.unjoin(); }, 
