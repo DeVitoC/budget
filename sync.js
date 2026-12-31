@@ -48,8 +48,9 @@ export function createSync({ device, name, getAll, apply, onStatus }){
   // Leaving takes a moment. Joining before it finishes returns the old room, which then shuts down and looks connected while nothing syncs.
   function leaveP2P(){ const r=room; room=act=null; peers.clear(); if (r) { r.onPeerJoin=r.onPeerLeave=null; leaving=Promise.all([leaving,r.leave()]).catch(()=>{}); } }
 
-  async function rpc(fn, body){
-    const r = await fetch(`${box.url}/rest/v1/rpc/${fn}`, {method:'POST', headers:{'Content-Type':'application/json', apikey:box.key, ...(box.key.startsWith('eyJ')?{Authorization:`Bearer ${box.key}`}:{})}, body:JSON.stringify(body)});
+  async function rpc(fn, data){
+    const body = JSON.stringify(data); // keepalive lets a small request finish even if the app is closed right after it starts.
+    const r = await fetch(`${box.url}/rest/v1/rpc/${fn}`, {method:'POST', keepalive:body.length<60000, headers:{'Content-Type':'application/json', apikey:box.key, ...(box.key.startsWith('eyJ')?{Authorization:`Bearer ${box.key}`}:{})}, body});
     if (!r.ok) throw new Error(r.status===404 ? 'The mailbox table is missing. Run supabase.sql in that project.' : r.status===401||r.status===403 ? 'Supabase rejected the key.' : `Supabase returned an error (${r.status}).`);
     return r.status===204 ? null : r.json();
   }
@@ -61,17 +62,19 @@ export function createSync({ device, name, getAll, apply, onStatus }){
     } catch(e){ set({mailbox:'error', mailErr:navigator.onLine?e.message:'No internet connection.'}); }
   }
   async function push(){
-    if (!box||!k) return; const recs=getAll(), n=topU(recs);
+    clearTimeout(timer); timer=null; if (!box||!k) return; const recs=getAll(), n=topU(recs);
     try { await rpc('budget_push',{p_room:k.box,p_device:device,p_payload:await seal(k,{recs})}); set({mailbox:'ok',mailErr:''}); done(n); } catch(e){ set({mailbox:'error', mailErr:navigator.onLine?e.message:'No internet connection.'}); }
   }
   return {
     status:()=>st,
     async start(code){ k = await keys(code); set({on:true}); joinP2P(); },
     stop(){ gen++; leaveP2P(); k=null; clearInterval(poll); box=null; set({on:false,p2p:'off',mailbox:'off',peers:[]}); },
-    async mailbox(cfg){ clearInterval(poll); if (!cfg?.url) { box=null; set({mailbox:'off'}); return; }
+    async mailbox(cfg){ if (!cfg?.url) { clearInterval(poll); box=null; set({mailbox:'off'}); return; }
       if (box && box.url===cfg.url && box.key===cfg.key) return;
+      clearInterval(poll);
       box={url:cfg.url.replace(/\/+$/,''),key:cfg.key}; seen={}; await pull(); await push(); poll=setInterval(()=>{ if (!document.hidden) pull(); },20000); },
     changed(recs){ if (!k) return; send({name:name(), recs, n:topU(recs)}); if (box) { clearTimeout(timer); timer=setTimeout(push,1200); } },
+    flush(){ if (timer) push(); }, // Leaving the app: send now instead of waiting.
     wake(stale){ if (!k) return; if (stale || !peers.size || st.p2p!=='connected') joinP2P(); else full(); if (box) pull().then(push); },
     nudge(){ joinP2P(); if (box) pull().then(push); }
   };

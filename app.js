@@ -256,7 +256,7 @@ sheet.addEventListener('keydown', e => { if (e.key==='Enter' && e.target.matches
   if (code && !PREVIEW) useCode(code);
   // Previews only: if a private data file was published beside the app, open it. The real site never looks for one.
   if (PREVIEW && !map.size) try { const r = await fetch('private/january-2027-budget.json'); if (r.ok) { const j = await r.json(); await DB.saveRecs(C.merge(map, j.recs)); pickMonth(); render(); } } catch {}
-  let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) hid = Date.now(); else { sync.wake(Date.now()-hid > 8000); if (!sheet.open) render(); } });
+  let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); sync.flush(); } else { sync.wake(Date.now()-hid > 8000); if (!sheet.open) render(); } });
   addEventListener('online', () => sync.wake());
   if (!PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 })().catch(e => { console.error(e); main.innerHTML = '<p class="pad">The app couldn’t open its saved data. Close it fully and open it again.</p>'; });
