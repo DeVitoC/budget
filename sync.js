@@ -1,6 +1,6 @@
 // Two ways to sync, sharing one encrypted format:
 //  1. peer to peer (Trystero): direct between phones while both apps are open
-//  2. optional mailbox (Supabase): holds encrypted changes until the other phone opens the app
+//  2. mailbox (Supabase): holds encrypted changes until the other phone opens the app
 const P2P_URL = globalThis.__P2P_URL__ || 'https://cdn.jsdelivr.net/npm/trystero@0.26.0/+esm';
 const te = new TextEncoder(), td = new TextDecoder();
 const AB = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -74,7 +74,7 @@ export function createSync({ device, name, getAll, apply, onStatus }){
       clearInterval(poll);
       box={url:cfg.url.replace(/\/+$/,''),key:cfg.key}; seen={}; await pull(); await push(); poll=setInterval(()=>{ if (!document.hidden) pull(); },20000); },
     changed(recs){ if (!k) return; send({name:name(), recs, n:topU(recs)}); if (box) { clearTimeout(timer); timer=setTimeout(push,1200); } },
-    flush(){ if (timer) push(); }, // Leaving the app: send now instead of waiting.
+    flush(){ return timer ? push() : null; }, // Leaving the app: send now instead of waiting.
     wake(stale){ if (!k) return; if (stale || !peers.size || st.p2p!=='connected') joinP2P(); else full(); if (box) pull().then(push); },
     nudge(){ joinP2P(); if (box) pull().then(push); }
   };

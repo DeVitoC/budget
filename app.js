@@ -3,6 +3,9 @@ import * as DB from './store.js';
 import { createSync, newCode, normCode } from './sync.js';
 import { sample } from './sample.js';
 
+// The mailbox (supabase.sql). This key is meant to be public: it can only drop off and pick up encrypted data. Never put a secret or service_role key here.
+const BOX = { url:'https://hncriweopaeddfyjbtzb.supabase.co', key:'sb_publishable_stgnrXglkqiMBnGn3u723A_Q7cBqaIH' };
+
 // Inside a preview frame (such as a claude.ai artifact) the browser blocks WebRTC, service workers and downloads.
 const PREVIEW = self !== top || 'claude' in self;
 
@@ -20,6 +23,7 @@ const uid = () => Date.now().toString(36)+[...crypto.getRandomValues(new Uint8Ar
 
 const map = new Map(); let device, me = '', code = null, tab = 'home', month = null, lastU = 0, status = {}, sync, undo = null, calDay = null;
 const set = () => C.settings(map), people = () => String(set().people||'').split(',').map(s=>s.trim()).filter(Boolean);
+const mailCfg = () => { const s = set(); return s.sbOff ? null : s.sbUrl ? {url:s.sbUrl,key:s.sbKey} : BOX; };
 const gigName = () => set().gigName || 'Gig work', catName = id => id==='_free' ? 'Not assigned yet' : map.get(id)?.name || 'Not assigned yet';
 const owner = () => set().gigName ? `${set().gigName}’s` : 'the gig-work';
 
@@ -30,7 +34,7 @@ async function put(list, msg, asPlan){
   try { await DB.saveRecs(changed); } catch { toast('This phone could not save that. Free up storage, then try again.'); return; }
   sync.changed(changed); render(); if (msg) { undo = before; toast(msg, true); }
 }
-async function apply(recs){ const ch = C.merge(map, recs); if (!ch.length) return; lastU = Math.max(lastU, ...ch.map(r=>r.u)); await DB.saveRecs(ch); pickMonth(); if (!sheet.open) render(); else dirty = true; const s = set(); if (s.sbUrl) sync.mailbox({url:s.sbUrl,key:s.sbKey}); }
+async function apply(recs){ const ch = C.merge(map, recs); if (!ch.length) return; lastU = Math.max(lastU, ...ch.map(r=>r.u)); await DB.saveRecs(ch); pickMonth(); if (!sheet.open) render(); else dirty = true; sync.mailbox(mailCfg()); }
 let dirty = false, tt;
 function toast(t, canUndo){ clearTimeout(tt); $('#toast').innerHTML = `<div><span>${esc(t)}</span>${canUndo?'<button data-a="undo">Undo</button>':''}</div>`; tt = setTimeout(()=>{ $('#toast').innerHTML=''; }, canUndo?6000:4500); }
 function pickMonth(){ const ms = C.months(map); if (month && ms.includes(month)) return; const m = now().slice(0,7); month = ms.includes(m) ? m : ms.find(x=>x>m) || ms.at(-1) || null; }
@@ -58,7 +62,7 @@ function render(){
 }
 const back = t => `<button class="back" data-a="tab" data-v="more">‹ More</button><h1>${t}</h1>`;
 
-const waiting = () => '<section class="welcome"><h1>Waiting for the other phone</h1><p>Open the app on both phones. Your budget appears here as soon as they connect.</p><button class="big alt" data-a="nudge">Try again</button><button class="link" data-a="unjoin">Use a different code</button></section>';
+const waiting = () => '<section class="welcome"><h1>Getting your budget</h1><p>It appears here in a moment. If it doesn’t, open the app on the other phone too.</p><button class="big alt" data-a="nudge">Try again</button><button class="link" data-a="unjoin">Use a different code</button></section>';
 function welcome(){ return `<section class="welcome"><h1>Set up this phone</h1>
   <label>Your first name<input id="wname" autocomplete="given-name" value="${esc(me)}"></label>
   <button class="big" data-a="import">Open a budget file</button><p>Pick a budget data file or a backup from another phone.</p>
@@ -148,11 +152,11 @@ function activity(){ return back('Activity')+actList(acts().filter(inMonth)); }
 
 function syncView(){
   if (PREVIEW) return back('Sharing')+'<section class="stack"><p>This is a preview, so it can’t connect to another phone. Sharing, offline use and backups work once the app is on its own website and installed.</p><p>What you enter here stays in this browser and may not be kept.</p></section>';
-  const s = set(), p = {looking:'Looking for the other phone. It needs to have the app open too.',connected:`Connected to ${status.peers?.join(', ')||'the other phone'}.`,unavailable:'Can’t reach the connection service. Check your internet.',blocked:'Found the other phone, but one of your networks blocks direct connections. Try the same Wi-Fi, or turn on the mailbox.',off:'Off'}[status.p2p]||'';
+  const p = {looking:mailCfg()?'The other phone isn’t open right now. Changes wait in the mailbox.':'Looking for the other phone. It needs to have the app open too.',connected:`Connected to ${status.peers?.join(', ')||'the other phone'}.`,unavailable:'Can’t reach the connection service. Check your internet.',blocked:`Found the other phone, but one of your networks blocks direct connections. ${mailCfg()?'Changes go through the mailbox instead.':'Try the same Wi-Fi, or turn on the mailbox.'}`,off:'Off'}[status.p2p]||'';
   if (!code) return back('Sharing')+`<section class="stack"><p>Sharing keeps two phones on the same budget. Everything is encrypted with a household code only your phones have.</p><button class="big" data-a="makecode">Create a household code</button><label>Or enter the other phone’s code<input id="wcode" autocapitalize="characters" autocomplete="off" spellcheck="false"></label><button class="big alt" data-a="join">Join</button></section>`;
   return back('Sharing')+`<section class="stack"><h2>Phone to phone</h2><p>${esc(p)}</p>${status.last?`<p class="sub">Last exchange ${new Date(status.last).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</p>`:''}<button class="big alt" data-a="nudge">Sync now</button>
   <h2>Household code</h2><p class="code" id="hcode">${esc(code)}</p><div class="two"><button class="big alt" data-a="copycode">Copy</button>${navigator.share?'<button class="big alt" data-a="sharecode">Send it</button>':''}</div><p class="sub">Anyone with this code can see and change your budget. Send it only to each other.</p>
-  <h2>Mailbox (optional)</h2><p>${s.sbUrl?(status.mailbox==='ok'?'On. Changes reach the other phone even if the app is closed there.':esc(status.mailErr||'Connecting…')):'Add a Supabase project so changes wait for the other phone. It only stores encrypted data.'}</p><label>Project URL<input id="sburl" inputmode="url" autocomplete="off" placeholder="https://….supabase.co" value="${esc(s.sbUrl||'')}"></label><label>Publishable or anon key<input id="sbkey" autocomplete="off" value="${esc(s.sbKey||'')}"></label><div class="two"><button class="big alt" data-a="savebox">${s.sbUrl?'Save':'Turn on'}</button>${s.sbUrl?'<button class="big alt" data-a="offbox">Turn off</button>':''}</div>
+  <h2>Mailbox</h2><p>${!mailCfg()?'Off. Changes only sync while you both have the app open.':status.mailbox==='ok'?'On. Changes reach the other phone even if the app is closed there. They’re encrypted before they leave this phone.':esc(status.mailErr||'Connecting…')}</p><button class="big alt" data-a="${mailCfg()?'offbox':'onbox'}">${mailCfg()?'Turn off':'Turn on'}</button>
   <h2>Leave</h2><button class="link danger" data-a="leave">Stop sharing on this phone</button></section>`;
 }
 function settingsView(){
@@ -216,7 +220,7 @@ function debtSheet(id){ const d=C.debts(map).find(x=>x.id===id), r=map.get(id), 
 function download(name,text,type){ const f=new File([text],name,{type}); if (navigator.canShare?.({files:[f]}) && /iPhone|iPad|Android/.test(navigator.userAgent)) return navigator.share({files:[f]}).catch(()=>{}); const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); }
 async function readFile(){ $('#picker')?.remove(); const i=document.createElement('input'); i.id='picker'; i.hidden=true; document.body.append(i); /* In the page, or iOS can discard it while you browse and lose the pick. */ i.type='file'; i.accept='.json,application/json'; i.onchange=async()=>{ const f=i.files[0]; if (!f) return; let j; try { j=JSON.parse(await f.text()); if (j.app!=='household-budget'||!Array.isArray(j.recs)) throw 0; } catch { toast('That isn’t a budget file.'); return; } const ch=C.merge(map,j.recs); lastU=Math.max(lastU,...map.size?[...map.values()].map(r=>r.u):[0]); await DB.saveRecs(ch); navigator.storage?.persist?.(); pickMonth(); tab='home'; render(); sync.changed(ch); toast(ch.length?'Budget opened':'Already up to date'); }; i.click(); }
 async function saveName(n){ if (n!=null && n.trim()) { me=n.trim().slice(0,40); await DB.setLocal('me',me); } }
-async function useCode(c){ code=c; await DB.setLocal('code',c); await sync.start(c); const s=set(); if (s.sbUrl) sync.mailbox({url:s.sbUrl,key:s.sbKey}); navigator.storage?.persist?.(); render(); }
+async function useCode(c){ code=c; await DB.setLocal('code',c); await sync.start(c); sync.mailbox(mailCfg()); navigator.storage?.persist?.(); render(); }
 const A = {
   tab:v=>{ tab=v; calDay=null; render(); }, mon:v=>{ if (v) { month=v; calDay=null; render(); } }, day:v=>{ calDay=v===calDay?null:v||null; render(); },
   close, save:()=>onSave?.(), spend:v=>spend(C.cats(map).some(c=>c.id===v)?v:''), move:(v,e)=>moveSheet(v,e.dataset.to), cat:catSheet, got:v=>gotSheet(map.get(v)), dep:v=>depSheet(map.get(v)),
@@ -226,20 +230,19 @@ const A = {
   del:()=>{ const f=onDel; close(); f?.(); }, undo:()=>{ const u=undo; undo=null; $('#toast').innerHTML=''; if (u) put(u); },
   start:()=>{ const r=C.startMonth(map,month); month=C.addMonth(month,1); tab='plan'; put(r,'',true).then(()=>toast(`${mname(month)} is ready to adjust`)); }, cover:()=>put(C.coverGap(map,month),`Moved to ${owner()} list`),
   makecode:()=>useCode(newCode()), nudge:()=>{ sync.nudge(); toast('Looking for the other phone'); },
-  join:async()=>{ const c=normCode($('#wcode').value); if (!c) return toast('That code doesn’t look right. It has 28 letters and numbers.'); await saveName($('#wname')?.value); if (map.size && !await ask('Combine budgets?','This phone’s budget will be combined with theirs. The newest change to each item is kept.','Combine')) return; await useCode(c); toast('Joined. Keep both apps open for a moment.'); if (!map.size) render(); },
+  join:async()=>{ const c=normCode($('#wcode').value); if (!c) return toast('That code doesn’t look right. It has 28 letters and numbers.'); await saveName($('#wname')?.value); if (map.size && !await ask('Combine budgets?','This phone’s budget will be combined with theirs. The newest change to each item is kept.','Combine')) return; await useCode(c); toast('Joined'); if (!map.size) render(); },
   unjoin:async()=>{ sync.stop(); code=null; await DB.setLocal('code',null); render(); },
   copycode:async()=>{ try { await navigator.clipboard.writeText(code); toast('Code copied'); } catch { toast('Press and hold the code to copy it.'); } }, sharecode:()=>navigator.share({text:code}).catch(()=>{}),
   leave:async()=>{ if (!await ask('Stop sharing?','This phone keeps its copy but won’t get new changes.','Stop sharing')) return; A.unjoin(); }, 
-  savebox:()=>{ const u=$('#sburl').value.trim().replace(/\/+$/,''), k=$('#sbkey').value.trim(); if (!/^https:\/\/[^\s/]+$/.test(u)||k.length<20) return toast('Enter the project URL and key from Supabase.'); if (/^sb_secret_/.test(k)||isService(k)) return toast('That’s the secret key. Use the publishable or anon key.'); put({...base(),sbUrl:u,sbKey:k}); sync.mailbox({url:u,key:k}); toast('Connecting to the mailbox'); }, offbox:()=>{ put({...base(),sbUrl:'',sbKey:''}); sync.mailbox(null); },
+  onbox:async()=>{ await put({...base(),sbOff:null}); sync.mailbox(mailCfg()); }, offbox:async()=>{ await put({...base(),sbOff:true}); await sync.flush(); sync.mailbox(null); render(); }, // Send first, so the other phone hears it’s off.
   saveset:async()=>{ const o={...base()}; for (const i of document.querySelectorAll('[data-set]')) { const k=i.dataset.set, x=i.value.trim(); if ('text' in i.dataset) { o[k]=x; continue; } if (k==='cherryLimit'&&!x) { o[k]=null; continue; } const n=k==='taxPct'?Number(x):cents(x); if (n===null||!Number.isFinite(n)||n<0||(k==='taxPct'&&n>60)) return toast(`Check “${i.closest('label').firstChild.textContent}”.`); o[k]=n; } if (o.goal<=o.gas) return toast('The daily goal has to be more than gas.'); await saveName($('#myname').value); put(o); toast('Settings saved'); },
   match:()=>{ const n=cents($('#bank').value); if (n===null) return toast('Enter the balance from your bank.'); const diff=n-C.total(C.balances(map)); if (!diff) return toast('Already matches.'); put({id:uid(),t:'tx',c:Date.now(),dev:device,date:now(),cat:'_free',amount:-diff,note:'Matched to bank',who:me},`Adjusted by ${money(diff)}`); },
-  export:()=>download(`Budget backup ${now()}.json`,JSON.stringify({app:'household-budget',v:1,recs:[...map.values()].map(({sbKey,sbUrl,...r})=>r)}),'application/json'), import:()=>{ readFile(); saveName($('#wname')?.value); }, // Open the picker first: iOS blocks it if anything is awaited after the tap.
+  export:()=>download(`Budget backup ${now()}.json`,JSON.stringify({app:'household-budget',v:1,recs:[...map.values()].map(({sbKey,sbUrl,sbOff,...r})=>r)}),'application/json'), import:()=>{ readFile(); saveName($('#wname')?.value); }, // Open the picker first: iOS blocks it if anything is awaited after the tap.
   csv:()=>{ const q=s=>{ let t=String(s??''); if (/^[=+\-@]/.test(t)&&isNaN(t)) t="'"+t; return `"${t.replace(/"/g,'""')}"`; }; const b=C.balances(map); const R=[['Envelope','Planned this month','Balance now'],...C.cats(map).map(c=>[c.name,C.all(map,'line').filter(l=>l.month===month&&l.cat===c.id).reduce((t,l)=>t+l.amount,0)/100,(b[c.id]||0)/100]),[],['Date','Item','Envelope or person','Amount'],...acts().filter(inMonth).map(x=>[x.d,x.l,x.s,x.n/100])]; download(`Budget ${mname(month,true)}.csv`,'\ufeff'+R.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv'); },
   sample:async()=>{ await saveName($('#wname')?.value); const ch=C.merge(map,sample(now())); await DB.saveRecs(ch); lastU=1; pickMonth(); tab='home'; render(); toast('Sample budget opened. The numbers are made up.'); },
   wipe:async()=>{ if (!await ask('Erase this phone’s copy?','The budget is removed from this phone. The other phone keeps its copy.','Erase')) return; sync.stop(); await DB.wipe(); location.reload(); }
 };
 const base = () => map.get('set')||{id:'set',t:'set'};
-const isService = k => { try { return JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role==='service_role'; } catch { return false; } };
 document.addEventListener('click', e => { const b=e.target.closest('[data-a]'); if (b) { e.preventDefault(); A[b.dataset.a]?.(b.dataset.v,b); } else if (e.target===sheet) close(); });
 sheet.addEventListener('submit', e => e.preventDefault());
 // Save from the keyboard too, without relying on form submission (sandboxed previews block it).

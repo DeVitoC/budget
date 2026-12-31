@@ -23,21 +23,19 @@ Install before you open your data. On iPhone, the installed app and Safari keep 
 
 1. Install the app the same way.
 2. Enter your name and the household code, then tap **Join their budget**.
-3. Keep both apps open until the budget appears.
+3. The budget appears in a few seconds.
 
 ## How syncing works
 
-**Phone to phone (default).** Uses [Trystero](https://github.com/dmotz/trystero). Public relays help the phones find each other, then data goes directly between them. It only works while both apps are open. Some networks block direct connections; if that happens, use the same Wi-Fi or turn on the mailbox.
+**Mailbox.** Changes wait in a small Supabase table until the other phone opens the app. It's built in and on by default, so there's nothing to set up. Turn it off under **More > Sharing**.
 
-**Mailbox (optional).** Changes wait in Supabase until the other phone opens the app.
+**Phone to phone.** While both apps are open, data also goes directly between them, using [Trystero](https://github.com/dmotz/trystero). Public relays help the phones find each other. Some networks block direct connections; the mailbox covers those.
 
-1. In a Supabase project, open the **SQL Editor**, paste in `supabase.sql`, and run it. It adds one table and two functions and changes nothing else.
-2. In the app, go to **More > Sharing > Mailbox** and enter the project URL and the publishable (or anon) key. Never use the secret or service_role key.
-3. The other phone picks up the setting the next time you connect.
+To use your own Supabase project, run `supabase.sql` in its **SQL Editor** (it adds one table and two functions and changes nothing else), then change `BOX` at the top of `app.js` to its URL and publishable key. Never use the secret or service_role key.
 
 Everything is encrypted on the phone with a key made from the household code. Supabase and the relays can't read it. If both people edit the same item, the newest edit wins.
 
-If you lose both phones, the code alone can't bring your budget back unless the mailbox is on. Save a backup now and then from **More > Settings and backup**.
+If you lose both phones, the code can bring back only what the mailbox last received. Save a backup now and then from **More > Settings and backup**.
 
 If a purchase matches one already there (same amount and envelope, within a day), the app asks before saving it. If both of you enter it while apart, Envelopes shows a note after the phones sync, and you choose whether to delete one or keep both.
 
