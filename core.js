@@ -37,7 +37,7 @@ export function merge(map, list){
 }
 
 /* ---------- reading ---------- */
-export const DEFAULTS = { gas:2000, goal:12000, taxPct:0, low:5000, emTarget:100000, estVisit:4000, estDown:3000, visitDow:2, cherryLimit:null, me:'', partner:'', gigName:'', start:'' };
+export const DEFAULTS = { gas:2000, goal:12000, taxPct:0, low:5000, emTarget:100000, estVisit:4000, estDown:3000, visitDow:2, cherryLimit:null, me:'', partner:'', gigName:'', start:'', gasBy:'day', gasPct:25, gig2Name:'', gas2By:'pct', gas2:1000, gas2Pct:25 };
 export const settings = map => ({ ...DEFAULTS, ...(map.get('set')||{}) });
 export const all = (map,t) => [...map.values()].filter(r => r.t === t && !r.del);
 export const cats = map => all(map,'cat').sort((a,b)=>a.order-b.order);
@@ -45,13 +45,16 @@ export const months = map => [...new Set(all(map,'dep').map(d=>d.month))].sort()
 export const paidOf = l => l.paid ? (l.paidAmt ?? l.amount) : 0;
 
 export function gigSplit(set, g){
-  const fee = Math.min(gigFees(g), g.amount), gas = Math.min(set.gas * (g.days ?? 1), g.amount - fee), tax = Math.min(Math.round(g.amount * set.taxPct / 100), g.amount - fee - gas);
+  // A day logged with a percent keeps that percent (gp), so changing the setting later never rewrites old days. w:2 is the second person.
+  const rate = typeof g.gp === 'number' ? Math.round(g.amount * g.gp / 100) : g.w === 2 ? set.gas2 : set.gas;
+  const fee = Math.min(gigFees(g), g.amount), gas = Math.min(rate * (g.days ?? 1), g.amount - fee), tax = Math.min(Math.round(g.amount * set.taxPct / 100), g.amount - fee - gas);
   return { gas, tax, fee, net: g.amount - fee - gas - tax };
 }
 // A day's pay can go to several cards: p_<card> is what that job paid, b_<card> means it went straight to the bank, f_<card> is the fee for that.
 export const gigCards = g => Object.keys(g).filter(k=>k.startsWith('p_') && g[k]).map(k=>k.slice(2));
 const gigFees = g => sum(gigCards(g).filter(c=>g['b_'+c]), c=>g['f_'+c]||0);
-export function perDay(set){ return Math.max(100, set.goal - set.gas - Math.round(set.goal*set.taxPct/100)); }
+const flatGas = set => set.gasBy==='pct' ? 0 : set.gas, cut = set => (set.taxPct + (set.gasBy==='pct' ? set.gasPct : 0))/100;
+export function perDay(set){ return Math.max(100, set.goal - flatGas(set) - Math.round(set.goal*cut(set))); }
 
 // Days before the budget's first month count toward that first month.
 export const monthFor = (map,d) => { const m = d.slice(0,7), st = settings(map).start; return st && m < st ? st : m; };
@@ -62,8 +65,8 @@ export function goalStatus(map, month){
   const earned = left;
   const goals = all(map,'goal').filter(g=>g.month===month).sort((a,b)=>a.order-b.order).map(g=>{ const f = Math.min(left,g.amount); left -= f; return {...g, funded:f}; });
   const need = sum(goals.filter(g=>g.must), g=>g.amount), got = sum(goals.filter(g=>g.must), g=>g.funded);
-  const toGo = need-got, days = Math.ceil(toGo/perDay(set)), rate = 1 - set.taxPct/100;
-  const daily = days ? Math.round((toGo/days + set.gas)/rate) : 0;
+  const toGo = need-got, days = Math.ceil(toGo/perDay(set)), rate = Math.max(.1, 1 - cut(set));
+  const daily = days ? Math.round((toGo/days + flatGas(set))/rate) : 0;
   return { goals, earned, extra:left, need, toGo, days, daily };
 }
 

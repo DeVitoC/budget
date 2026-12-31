@@ -31,4 +31,9 @@ assert.equal(C.merge(a,[null,{id:'q',t:'evil',u:1},{id:'q',t:'tx',u:NaN},{id:'q'
   assert.deepEqual(['e31','e30','e29','e28','mid'].map(k=>at('2027-02',k)),['02-28','02-28','02-28','02-28','02-15']); put(d,{...d.get('2027-02:moved'),due:'2027-02-20'}); go('2027-02');
   assert.deepEqual(['e31','e30','e29','e28','moved','mid'].map(k=>at('2027-03',k)),['03-31','03-30','03-29','03-28','03-20','03-15'],'the real day returns after a short month'); assert.equal(d.get('2027-03:pay2').date,'2027-03-31');
   go('2027-03'); assert.equal(at('2027-04','e31'),'04-30'); go('2027-04'); assert.equal(at('2027-05','e31'),'05-31'); assert.equal(d.get('2027-05:e31').dom,null); }
+{ const d=load(), S=o=>put(d,{...d.get('set'),...o}), sp=o=>{ const {gas,net}=C.gigSplit(C.settings(d),{amount:8000,days:1,...o}); return [gas,net]; };
+  assert.deepEqual(sp({}),[2000,6000]); assert.deepEqual(sp({gp:25}),[2000,6000]); assert.deepEqual(sp({gp:10}),[800,7200]); assert.deepEqual(sp({gp:0}),[0,8000]); assert.deepEqual(sp({gp:10,days:0}),[0,8000]); assert.deepEqual(sp({w:2}),[1000,7000]); assert.deepEqual(sp({gp:'x'}),[2000,6000]);
+  const g0=C.goalStatus(d,M), b0=C.balances(d).gas; put(d,{id:'h',t:'gig',date:'2027-01-20',amount:4000,days:1,gp:25,w:2}); const g1=C.goalStatus(d,M);
+  assert.equal(C.balances(d).gas,b0+1000); assert.equal(g0.toGo-g1.toGo,3000,'either person covers the same list'); S({gas2Pct:50}); assert.equal(C.balances(d).gas,b0+1000,'a new percent leaves old days alone');
+  S({gasBy:'pct',gasPct:25}); const s=C.settings(d); assert.equal(C.perDay(s),9000); const g2=C.goalStatus(d,M); assert.equal(g2.daily,Math.round(g2.toGo/g2.days/.75)); }
 console.log('core tests pass');

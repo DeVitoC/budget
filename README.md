@@ -42,6 +42,8 @@ If a purchase matches one already there (same amount and envelope, within a day)
 
 ## Pay cards
 
+A second person can have their own gig tab: add their name in **More > Settings and backup > Gig work**. Gas can be a set amount per day or a percent of what they earn. Both people’s pay goes toward the same list.
+
 Gig jobs that pay to their own card can each have one. On the gig page tap **Set up pay cards**, then split each day between them when you log it. Any job can be marked as cashed out to the bank, with its fee.
 
 **In checking** leaves out money on the cards. Pick the card under **Paid with** when you spend from it. To move money later, tap the card and choose **Cash out or move money**.
