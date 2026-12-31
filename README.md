@@ -17,7 +17,8 @@ Install before you open your data. On iPhone, the installed app and Safari keep 
 
 1. Open the address. iPhone (Safari): Share > **Add to Home Screen**. Android (Chrome): menu > **Install app** or **Add to Home screen**.
 2. Open the app from its icon, enter your name, tap **Open a budget file**, and pick your data file.
-3. Go to **More > Sharing** and create a household code.
+3. Go to **More > Settings and backup** and tap **Enter real balances** to put in your starting amounts.
+4. Go to **More > Sharing** and create a household code.
 
 ## Add the second phone
 
