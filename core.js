@@ -182,3 +182,13 @@ export function forecast(map, month, today){
   }
   return { days, low, now:total(bal) };
 }
+
+/* ---------- the same purchase entered twice ---------- */
+const same = (a,b) => a.id !== b.id && a.cat === b.cat && a.amount === b.amount && Math.abs(toD(a.date)-toD(b.date)) < 1.5*864e5;
+export const twinOf = (map,x) => all(map,'tx').find(t=>same(t,x));
+// Pairs from two different phones that nobody has said to keep. Oldest first, so both phones would drop the same one.
+export function twins(map){
+  const L = all(map,'tx').filter(t=>!t.ok).sort((a,b)=>(a.c||0)-(b.c||0)||(a.id<b.id?-1:1)), out = [], used = new Set();
+  L.forEach((b,i) => { const a = L.slice(0,i).find(x=>!used.has(x.id)&&same(x,b)&&(x.dev||x.by)!==(b.dev||b.by)); if (a) { used.add(a.id); used.add(b.id); out.push([a,b]); } });
+  return out;
+}

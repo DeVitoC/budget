@@ -1,5 +1,5 @@
 // Change VERSION whenever you upload new files, so both phones pick up the update.
-const VERSION = 'budget-5', LIB = 'budget-lib-2';
+const VERSION = 'budget-6', LIB = 'budget-lib-2';
 const FILES = ['./','index.html','styles.css','app.js','core.js','store.js','sync.js','sample.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/apple-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('budget-')&&x!==VERSION&&x!==LIB).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));

@@ -39,6 +39,8 @@ Everything is encrypted on the phone with a key made from the household code. Su
 
 If you lose both phones, the code alone can't bring your budget back unless the mailbox is on. Save a backup now and then from **More > Settings and backup**.
 
+If a purchase matches one already there (same amount and envelope, within a day), the app asks before saving it. If both of you enter it while apart, Envelopes shows a note after the phones sync, and you choose whether to delete one or keep both.
+
 ## Updating
 
 Upload the changed files and raise `VERSION` in `sw.js` (`budget-1` to `budget-2`). Close and reopen the app twice to get the new version.
