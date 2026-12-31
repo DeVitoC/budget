@@ -26,4 +26,9 @@ assert.equal(C.merge(a,[null,{id:'q',t:'evil',u:1},{id:'q',t:'tx',u:NaN},{id:'q'
   put(d,{...d.get('cd-b'),del:true}); assert.equal(ac().length,2,'money on a removed card falls back to checking');
   assert.equal(C.clean({...day,u:1,'p_cd-a':'8000'}),null); assert.equal(C.clean({...day,u:1,'p_cd-a':80.4})['p_cd-a'],80);
   assert.deepEqual(C.gigSplit({gas:2000,taxPct:10},{amount:2100,days:1}),{gas:2000,tax:100,fee:0,net:0}); }
+{ const d=load(), L=(k,due)=>put(d,{id:`${M}:${k}`,t:'line',month:M,k,label:k,cat:'gas',amount:100,due,dep:'pay2',paid:null}), at=(m,k)=>d.get(`${m}:${k}`).due.slice(5), go=m=>C.merge(d,C.startMonth(d,m));
+  L('e31',`${M}-31`); L('e30',`${M}-30`); L('e29',`${M}-29`); L('e28',`${M}-28`); L('moved',`${M}-31`); L('mid',`${M}-15`); put(d,{...d.get(`${M}:pay2`),date:`${M}-31`}); go(M);
+  assert.deepEqual(['e31','e30','e29','e28','mid'].map(k=>at('2027-02',k)),['02-28','02-28','02-28','02-28','02-15']); put(d,{...d.get('2027-02:moved'),due:'2027-02-20'}); go('2027-02');
+  assert.deepEqual(['e31','e30','e29','e28','moved','mid'].map(k=>at('2027-03',k)),['03-31','03-30','03-29','03-28','03-20','03-15'],'the real day returns after a short month'); assert.equal(d.get('2027-03:pay2').date,'2027-03-31');
+  go('2027-03'); assert.equal(at('2027-04','e31'),'04-30'); go('2027-04'); assert.equal(at('2027-05','e31'),'05-31'); assert.equal(d.get('2027-05:e31').dom,null); }
 console.log('core tests pass');

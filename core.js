@@ -161,12 +161,15 @@ function firstBiz(m){ // benefit paid on the 1st, or the last business day befor
   while (bad(d)) d = addDays(d,-1); return d;
 }
 const shift = (s,m) => { const e = lastDay(m), d = `${m}-${s.slice(8)}`; return d > e ? e : d; };
+// A date pulled back by a short month remembers its real day in `dom`, so the 31st returns after February. Moving the date by hand drops it.
+const realDay = (s,dom) => s === lastDay(s.slice(0,7)) && dom > +s.slice(8) ? dom : +s.slice(8);
+const carry = (k,s,dom,m) => { const n = realDay(s,dom), v = shift(`${s.slice(0,8)}${String(n).padStart(2,'0')}`,m); return { [k]:v, dom: n > +v.slice(8) ? n : null }; };
 // Deterministic ids and an edit time of 1 mean two phones can both start a month without duplicates or lost edits.
 export function startMonth(map, from){
   const set = settings(map), m = addMonth(from,1), out = [], mk = r => { const o = {...r, id:`${m}:${r.k}`, month:m, u:1, by:'plan'}; delete o.del; out.push(o); return o; };
-  const deps = all(map,'dep').filter(d=>d.month===from).map(d=>mk({...d, date:d.rule==='biz1'?firstBiz(m):shift(d.date.slice(0,7)===from?d.date:`${from}-01`,m), got:null, actual:null}));
+  const deps = all(map,'dep').filter(d=>d.month===from).map(d=>mk({...d, ...(d.rule==='biz1'?{date:firstBiz(m)}:carry('date',d.date.slice(0,7)===from?d.date:`${from}-01`,d.dom,m)), got:null, actual:null}));
   const fin = financing(map,m);
-  for (const l of all(map,'line').filter(l=>l.month===from && !l.visit)) mk({...l, due:l.due?shift(l.due,m):null, paid:null, paidAmt:null, acct:null, ...(l.cherry?{amount:fin.amount}:{})});
+  for (const l of all(map,'line').filter(l=>l.month===from && !l.visit)) mk({...l, ...(l.due?carry('due',l.due,l.dom,m):{due:null,dom:null}), paid:null, paidAmt:null, acct:null, ...(l.cherry?{amount:fin.amount}:{})});
   if (visits(map).some(v=>v.month===from)) {
     let i = 1; for (let d = `${m}-01`; d <= lastDay(m); d = addDays(d,1)) if (dow(d)===set.visitDow) {
       const dep = [...deps].sort((a,b)=>a.date<b.date?1:-1).find(x=>x.date<=d) || deps[0];
